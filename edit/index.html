@@ -2073,7 +2073,8 @@ ${text?"\nTEKS SDS:\n"+text:""}`;
 }
 function sampleErrMsg(e){
   const c=e&&e.code;
-  return ({not_granted:"Izin memakai Claude untuk membaca SDS tidak diberikan. Isi formulir secara manual, atau muat ulang halaman untuk mengizinkan.",
+  return ({ai_key:"API key Gemini ditolak atau belum diisi. Klik tombol 🤖 Gemini di atas.",ai_model:"Model Gemini tidak ditemukan. Klik tombol 🤖 Gemini dan pakai gemini-flash-latest.",ai_other:"Gemini gagal membaca SDS"+(e&&e.message?": "+e.message:"")+". Klik Baca ulang.",network:"Tidak ada koneksi internet.",
+    not_granted:"Izin memakai Claude untuk membaca SDS tidak diberikan. Isi formulir secara manual, atau muat ulang halaman untuk mengizinkan.",
     rate_limited:"Terlalu banyak permintaan. Tunggu sebentar lalu klik Baca ulang.",
     invalid_json:"Hasil ringkasan tidak terbaca. Klik Baca ulang.",
     prompt_too_large:"SDS terlalu panjang untuk dibaca sekaligus. Isi bagian yang kurang secara manual.",
@@ -2102,7 +2103,7 @@ function chemForm(id, presetRoom){
         <input type="file" id="sdsInput" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" hidden>
         <button type="button" class="btn" id="sdsRerun" hidden>Baca ulang</button>
       </div>
-      <p class="sds-help" id="sdsHelp">Pilih PDF SDS. Claude akan membaca dan mengisi formulir di bawah secara otomatis. File hanya dibaca, tidak disimpan di website. Periksa hasilnya sebelum menyimpan.</p>
+      <p class="sds-help" id="sdsHelp">Pilih PDF SDS. ${AIN()} akan membaca dan mengisi formulir di bawah secara otomatis. File hanya dibaca, tidak disimpan di website. Periksa hasilnya sebelum menyimpan.</p>
       <div id="sdsStatus"></div>
     </fieldset>
     <fieldset><legend>Informasi bahan kimia</legend><div class="grid2">
@@ -2132,14 +2133,14 @@ function chemForm(id, presetRoom){
     const list=[...new Set(rows.map(r=>casCheck(r.querySelector("[data-cas]").value)).filter(x=>x.cas).map(x=>x.cas))];
     rows.forEach(r=>{ const n=r.nextElementSibling; if(n&&n.classList.contains("cas-name")) n.remove(); });
     if(!list.length){ st.textContent=TL("Belum ada CAS# untuk dicek.","No CAS# to check yet."); return; }
-    b.disabled=true; st.textContent=TL("Menanyakan ke Claude…","Asking Claude…");
+    b.disabled=true; st.textContent=TL("Menanyakan ke "+AIN()+"…","Asking "+AIN()+"…");
     try{
       const prompt=`For each CAS Registry Number below, give the substance's common English chemical name (as used in ECHA/PubChem). If the number is not a real CAS number or you are not confident, set "name" to null. Do not guess. Reply ONLY with JSON: {"items":[{"cas":"...","name":"..."|null,"sure":true|false}]}\nCAS numbers:\n${list.join("\n")}`;
       const r=await S.sample.json(prompt,{modelTier:"quick"}); const map={}; ((r&&r.items)||[]).forEach(x=>{ if(x&&x.cas) map[String(x.cas).trim()]=x; });
       rows.forEach(row=>{ const c=casCheck(row.querySelector("[data-cas]").value); if(!c.cas) return; const x=map[c.cas];
         const txt=x&&x.name?`${esc(x.name)}${x.sure===false?` <span class="muted">(${TL("kurang yakin","not sure")})</span>`:""}`:`<span class="muted">${TL("Tidak dikenali — cek di ECHA/SDS","Not recognised — check ECHA/SDS")}</span>`;
         row.insertAdjacentHTML("afterend",`<div class="cas-name small" data-noi18n>↳ ${esc(c.cas)}: <b>${txt}</b></div>`); });
-      st.textContent=TL("Nama dari pengetahuan Claude, bukan langsung dari ECHA. Cocokkan dengan SDS.","Names come from Claude's knowledge, not directly from ECHA. Compare with the SDS.");
+      st.textContent=TL("Nama dari pengetahuan "+AIN()+", bukan langsung dari ECHA. Cocokkan dengan SDS.","Names come from Claude's knowledge, not directly from ECHA. Compare with the SDS.");
     }catch(e){ st.textContent=e&&e.code==="not_granted"?TL("Izin Claude belum diberikan.","Claude access not granted."):e&&e.code==="rate_limited"?TL("Kuota sedang penuh, coba lagi nanti.","Rate limited, try again later."):TL("Gagal mengecek, coba lagi.","Check failed, try again."); }
     b.disabled=false;
   };
@@ -2177,7 +2178,7 @@ function chemForm(id, presetRoom){
     try{
       const got=await readSdsFile(sdsFile, step=>{ if(!ctl.signal.aborted) setStatus(`<span class="dots">${esc(step)}</span>`); });
       if(ctl.signal.aborted) return;
-      setStatus(`<span class="dots">Claude sedang merangkum SDS. Biasanya butuh 20–60 detik</span><button type="button" class="btn sm" id="sdsStop">Hentikan</button>`);
+      setStatus(`<span class="dots">${AIN()} sedang merangkum SDS. Biasanya butuh 20–60 detik</span><button type="button" class="btn sm" id="sdsStop">Hentikan</button>`);
       $("#sdsStop").onclick=()=>ctl.abort();
       const r=await S.sample.json(sdsPrompt(got.text, got.images.length>0), {signal:ctl.signal, images:got.images.length?got.images:undefined});
       if(!r||typeof r!=="object"||Array.isArray(r)) throw {code:"invalid_json"};
@@ -2565,10 +2566,10 @@ function fbErrText(e){ const c=(e&&e.code)||"";
 function fbBar(){
   const tb=document.querySelector(".topbar"); if(!tb) return; let b=tb.querySelector(".sheet-bar"); if(!b){ tb.insertAdjacentHTML("afterbegin",`<div class="sheet-bar" data-noi18n></div>`); b=tb.querySelector(".sheet-bar"); }
   const u=FB.auth.currentUser;
-  b.innerHTML=u?`<span class="sb-on">✎ ${TL("Mode edit","Edit mode")} · ${esc(u.email||"")}</span><button type="button" class="btn sm" id="sbImp">${TL("Impor data","Import data")}</button><button type="button" class="btn sm" id="sbOut">${TL("Keluar","Log out")}</button>`
+  b.innerHTML=u?`<span class="sb-on">✎ ${TL("Mode edit","Edit mode")} · ${esc(u.email||"")}</span><button type="button" class="btn sm" id="sbGem">🤖 Gemini${S.gem&&S.gem.has?"":" ⚠"}</button><button type="button" class="btn sm" id="sbImp">${TL("Impor data","Import data")}</button><button type="button" class="btn sm" id="sbOut">${TL("Keluar","Log out")}</button>`
     :`<span class="snap-note">${TL("Hanya lihat","View only")}</span><button type="button" class="btn sm primary" id="sbIn">🔑 ${TL("Masuk untuk edit","Log in to edit")}</button>`;
   const i=b.querySelector("#sbIn"), o=b.querySelector("#sbOut"), im=b.querySelector("#sbImp");
-  if(i) i.onclick=()=>fbLogin(); if(o) o.onclick=()=>FB.auth.signOut(); if(im) im.onclick=()=>fbImport();
+  if(i) i.onclick=()=>fbLogin(); if(o) o.onclick=()=>FB.auth.signOut(); if(im) im.onclick=()=>fbImport(); const gm=b.querySelector("#sbGem"); if(gm) gm.onclick=()=>fbGeminiForm();
 }
 function fbLogin(after){
   const ov=openModal(`<div class="modal-head" data-noi18n><h3>${TL("Masuk untuk edit","Log in to edit")}</h3></div>
@@ -2624,7 +2625,61 @@ async function bootFirebase(){
     if(shownEmpty){ shownEmpty=false; lastViewKey=""; } sched(); }, onErr);
   S.db.collection("rooms").limit(1000).onSnapshot(snap=>{ S.rooms=snap.docs.map(d=>({id:d.id,...d.data()})); S.loaded.r=true; if(S.chems.size) sched(); }, onErr);
   S.db.doc("config/settings").onSnapshot(d=>{ S.settings={...DEFAULT_SETTINGS,...(d.exists?d.data():{})}; prepPdfLogo(); if(S.view.type==="settings" && !document.activeElement?.id?.startsWith("s_")) lastViewKey=""; if(S.chems.size) sched(); }, onErr);
-  FB.auth.onAuthStateChanged(u=>{ S.canWrite=!!u; fbBar(); if(S.chems.size){ lastViewKey=""; renderAll(true); } });
+  FB.auth.onAuthStateChanged(async u=>{ S.canWrite=!!u; await fbLoadGemini(); fbBar(); if(S.chems.size){ lastViewKey=""; renderAll(true); } });
+}
+/* ---------- Gemini (AI pengganti Claude di versi Firebase) ---------- */
+const AIN=()=>(typeof FB!=="undefined"&&FB)?"Gemini":"Claude";
+const GEM_DEFAULT_MODEL="gemini-flash-latest";
+function blobB64(b){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]); r.onerror=rej; r.readAsDataURL(b); }); }
+function geminiSample(key, model){
+  model=(model||GEM_DEFAULT_MODEL).trim();
+  return {
+    limits:async()=>({images:{maxCount:8}}),
+    json:async(prompt,{signal,images}={})=>{
+      const parts=[{text:prompt+"\n\nBalas HANYA dengan JSON yang valid, tanpa teks lain."}];
+      for(const im of (images||[])) parts.push({inline_data:{mime_type:im.type||"image/jpeg",data:await blobB64(im)}});
+      let r;
+      try{ r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",signal,
+        headers:{"Content-Type":"application/json","x-goog-api-key":key},
+        body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{responseMimeType:"application/json",temperature:0.1}})}); }
+      catch(e){ if(e&&e.name==="AbortError") throw {code:"cancelled"}; throw {code:"network"}; }
+      let j=null; try{ j=await r.json(); }catch(e){}
+      if(!r.ok){ const m=(j&&j.error&&j.error.message)||""; console.warn("gemini",r.status,m);
+        if(r.status===429) throw {code:"rate_limited"};
+        if(r.status===404) throw {code:"ai_model",message:m};
+        if(r.status===400&&/api key/i.test(m) || r.status===401 || r.status===403) throw {code:"ai_key",message:m};
+        if(r.status===400&&/token|too large|exceeds/i.test(m)) throw {code:"prompt_too_large"};
+        throw {code:"ai_other",message:m}; }
+      const txt=((j&&j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(p=>p.text||"").join("").trim();
+      try{ return JSON.parse(txt.replace(/^```(?:json)?\s*|\s*```$/g,"")); }catch(e){ throw {code:"invalid_json"}; }
+    }};
+}
+async function fbLoadGemini(){
+  S.sample=null; S.imgLimits=null; if(!FB||!FB.auth.currentUser) return;
+  try{ const d=await FB.fs.doc(FB_PREFIX+"secret/gemini").get(); const g=d.exists?d.data():null;
+    if(g&&g.key){ S.sample=geminiSample(g.key,g.model); S.imgLimits={maxCount:8}; S.gem={model:g.model||GEM_DEFAULT_MODEL,has:true}; } else S.gem={has:false}; }
+  catch(e){ console.warn("gemini key",e); S.gem={has:false,err:e&&e.code}; }
+}
+function fbGeminiForm(){
+  const g=S.gem||{};
+  const ov=openModal(`<div class="modal-head" data-noi18n><h3>Gemini · ${TL("baca SDS otomatis","auto SDS reading")}</h3></div>
+  <div class="modal-body" data-noi18n><p class="small muted" style="margin-top:0">${TL("API key disimpan di Firebase dan hanya bisa dibaca oleh akun yang login edit.","The API key is stored in Firebase and only readable by logged-in editors.")}
+  ${g.err==="permission-denied"?`<br><b style="color:var(--hazard)">${TL("Rules untuk cil_secret belum dipasang.","Rules for cil_secret are not set.")}</b>`:""}</p>
+  <div class="field"><label for="gm_k">API key ${g.has?`<span class="muted">(${TL("sudah tersimpan — kosongkan jika tidak diganti","saved — leave empty to keep")})</span>`:""}</label><input id="gm_k" type="password" autocomplete="off" placeholder="AIza…"></div>
+  <div class="field"><label for="gm_m">${TL("Model","Model")}</label><input id="gm_m" value="${esc(g.model||GEM_DEFAULT_MODEL)}"></div>
+  <div class="small" id="gmSt"></div><div class="err" id="gmErr"></div></div>
+  <div class="modal-foot" data-noi18n><button class="btn" data-x>${TL("Tutup","Close")}</button><button class="btn" id="gmTest">${TL("Tes","Test")}</button><button class="btn primary" id="gmSave">${TL("Simpan","Save")}</button></div>`,{narrow:true});
+  ov.querySelector("[data-x]").onclick=closeModal;
+  const cur=async()=>{ let k=$("#gm_k").value.trim(); const m=$("#gm_m").value.trim()||GEM_DEFAULT_MODEL;
+    if(!k&&g.has){ const d=await FB.fs.doc(FB_PREFIX+"secret/gemini").get(); k=(d.data()||{}).key||""; } return {k,m}; };
+  const msg=e=>e.code==="ai_key"?TL("API key ditolak Google. Cek lagi key-nya.","API key rejected."):e.code==="ai_model"?TL("Nama model tidak ditemukan. Pakai gemini-flash-latest.","Model not found."):e.code==="rate_limited"?TL("Kuota Gemini sedang penuh, coba lagi nanti.","Rate limited."):TL("Gagal: ","Failed: ")+(e.message||e.code||"");
+  $("#gmTest").onclick=async()=>{ $("#gmErr").textContent=""; $("#gmSt").textContent=TL("Mengetes…","Testing…");
+    try{ const {k,m}=await cur(); if(!k) throw {code:"ai_key"}; const r=await geminiSample(k,m).json('Reply with {"ok":true}'); $("#gmSt").textContent=r&&r.ok?"✓ "+TL("Gemini siap dipakai.","Gemini works."):TL("Tersambung.","Connected."); }
+    catch(e){ $("#gmSt").textContent=""; $("#gmErr").textContent=msg(e); } };
+  $("#gmSave").onclick=async()=>{ $("#gmErr").textContent="";
+    try{ const {k,m}=await cur(); if(!k){ $("#gmErr").textContent=TL("Isi API key dulu.","Enter the API key."); return; }
+      await FB.fs.doc(FB_PREFIX+"secret/gemini").set({key:k,model:m,at:Date.now()}); await fbLoadGemini(); fbBar(); closeModal(); toast(TL("Gemini disimpan","Gemini saved")); lastViewKey=""; renderAll(true); }
+    catch(e){ $("#gmErr").textContent=e&&e.code==="permission-denied"?TL("Ditolak Firebase: tambahkan Rules cil_secret dulu.","Denied: add the cil_secret Rules first."):msg(e); } };
 }
 /* ---------- boot ---------- */
 function snapShims(D){
