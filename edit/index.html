@@ -2073,7 +2073,7 @@ ${text?"\nTEKS SDS:\n"+text:""}`;
 }
 function sampleErrMsg(e){
   const c=e&&e.code;
-  return ({ai_key:"API key Gemini ditolak atau belum diisi. Klik tombol 🤖 Gemini di atas.",ai_model:"Model Gemini tidak ditemukan. Klik tombol 🤖 Gemini dan pakai gemini-flash-latest.",ai_other:"Gemini gagal membaca SDS"+(e&&e.message?": "+e.message:"")+". Klik Baca ulang.",network:"Tidak ada koneksi internet.",
+  return ({busy:"Server Gemini sedang ramai. Tunggu beberapa menit lalu klik Baca ulang.",ai_key:"API key Gemini ditolak atau belum diisi. Klik tombol 🤖 Gemini di atas.",ai_model:"Model Gemini tidak ditemukan. Klik tombol 🤖 Gemini dan pakai gemini-flash-latest.",ai_other:"Gemini gagal membaca SDS"+(e&&e.message?": "+e.message:"")+". Klik Baca ulang.",network:"Tidak ada koneksi internet.",
     not_granted:"Izin memakai Claude untuk membaca SDS tidak diberikan. Isi formulir secara manual, atau muat ulang halaman untuk mengizinkan.",
     rate_limited:"Terlalu banyak permintaan. Tunggu sebentar lalu klik Baca ulang.",
     invalid_json:"Hasil ringkasan tidak terbaca. Klik Baca ulang.",
@@ -2638,6 +2638,19 @@ function geminiSample(key, model){
     json:async(prompt,{signal,images}={})=>{
       const parts=[{text:prompt+"\n\nBalas HANYA dengan JSON yang valid, tanpa teks lain."}];
       for(const im of (images||[])) parts.push({inline_data:{mime_type:im.type||"image/jpeg",data:await blobB64(im)}});
+      const chain=[...new Set([model,"gemini-flash-lite-latest","gemini-2.5-flash","gemini-2.5-flash-lite"])];
+      let last=null;
+      for(let i=0;i<chain.length;i++){
+        for(let a=0;a<2;a++){
+          if(signal&&signal.aborted) throw {code:"cancelled"};
+          try{ return await gemCall(chain[i]); }
+          catch(e){ last=e; if(e.code!=="busy"&&e.code!=="rate_limited"&&!(e.code==="ai_model"&&i<chain.length-1)) throw e;
+            if(e.code==="ai_model") break;
+            if(a===0&&e.code==="busy") await new Promise(r=>setTimeout(r,2500)); else break; }
+        }
+      }
+      throw last&&last.code==="busy"?{code:"busy"}:last;
+      async function gemCall(model){
       let r;
       try{ r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",signal,
         headers:{"Content-Type":"application/json","x-goog-api-key":key},
@@ -2646,12 +2659,14 @@ function geminiSample(key, model){
       let j=null; try{ j=await r.json(); }catch(e){}
       if(!r.ok){ const m=(j&&j.error&&j.error.message)||""; console.warn("gemini",r.status,m);
         if(r.status===429) throw {code:"rate_limited"};
+        if(r.status===503||r.status===500||/high demand|overloaded|unavailable/i.test(m)) throw {code:"busy",message:m};
         if(r.status===404) throw {code:"ai_model",message:m};
         if(r.status===400&&/api key/i.test(m) || r.status===401 || r.status===403) throw {code:"ai_key",message:m};
         if(r.status===400&&/token|too large|exceeds/i.test(m)) throw {code:"prompt_too_large"};
         throw {code:"ai_other",message:m}; }
       const txt=((j&&j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(p=>p.text||"").join("").trim();
       try{ return JSON.parse(txt.replace(/^```(?:json)?\s*|\s*```$/g,"")); }catch(e){ throw {code:"invalid_json"}; }
+      }
     }};
 }
 async function fbLoadGemini(){
@@ -2672,10 +2687,10 @@ function fbGeminiForm(){
   ov.querySelector("[data-x]").onclick=closeModal;
   const cur=async()=>{ let k=$("#gm_k").value.trim(); const m=$("#gm_m").value.trim()||GEM_DEFAULT_MODEL;
     if(!k&&g.has){ const d=await FB.fs.doc(FB_PREFIX+"secret/gemini").get(); k=(d.data()||{}).key||""; } return {k,m}; };
-  const msg=e=>e.code==="ai_key"?TL("API key ditolak Google. Cek lagi key-nya.","API key rejected."):e.code==="ai_model"?TL("Nama model tidak ditemukan. Pakai gemini-flash-latest.","Model not found."):e.code==="rate_limited"?TL("Kuota Gemini sedang penuh, coba lagi nanti.","Rate limited."):TL("Gagal: ","Failed: ")+(e.message||e.code||"");
+  const msg=e=>e.code==="ai_key"?TL("API key ditolak Google. Cek lagi key-nya.","API key rejected."):e.code==="ai_model"?TL("Nama model tidak ditemukan. Pakai gemini-flash-latest.","Model not found."):e.code==="rate_limited"?TL("Kuota Gemini sedang penuh, coba lagi nanti.","Rate limited."):e.code==="busy"?TL("Semua server Gemini sedang ramai. Key-nya sudah benar — klik Simpan, lalu coba lagi beberapa menit lagi.","Gemini is busy. The key is fine — save it and try later."):TL("Gagal: ","Failed: ")+(e.message||e.code||"");
   $("#gmTest").onclick=async()=>{ $("#gmErr").textContent=""; $("#gmSt").textContent=TL("Mengetes…","Testing…");
-    try{ const {k,m}=await cur(); if(!k) throw {code:"ai_key"}; const r=await geminiSample(k,m).json('Reply with {"ok":true}'); $("#gmSt").textContent=r&&r.ok?"✓ "+TL("Gemini siap dipakai.","Gemini works."):TL("Tersambung.","Connected."); }
-    catch(e){ $("#gmSt").textContent=""; $("#gmErr").textContent=msg(e); } };
+    try{ const {k,m}=await cur(); if(!k) throw {code:"ai_key"}; const r=await geminiSample(k,m).json('Reply with {"ok":true}'); if(!$("#gmSt")) return; $("#gmSt").textContent=r&&r.ok?"✓ "+TL("Gemini siap dipakai.","Gemini works."):TL("Tersambung.","Connected."); }
+    catch(e){ if(!$("#gmSt")) return; $("#gmSt").textContent=""; $("#gmErr").textContent=msg(e); } };
   $("#gmSave").onclick=async()=>{ $("#gmErr").textContent="";
     try{ const {k,m}=await cur(); if(!k){ $("#gmErr").textContent=TL("Isi API key dulu.","Enter the API key."); return; }
       await FB.fs.doc(FB_PREFIX+"secret/gemini").set({key:k,model:m,at:Date.now()}); await fbLoadGemini(); fbBar(); closeModal(); toast(TL("Gemini disimpan","Gemini saved")); lastViewKey=""; renderAll(true); }
